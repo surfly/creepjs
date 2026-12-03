@@ -1602,7 +1602,11 @@ function answerLocally(body?: object): Promise<Response> {
 					console.table(scoreMetricsMap)
 				console.groupEnd()
 
-				renderPrediction({ decryptionData, crowdBlendingScore })
+				const hasCrowdData = Object.keys(decryptionData || {}).length > 0
+				renderPrediction({
+					decryptionData,
+					crowdBlendingScore: hasCrowdData ? crowdBlendingScore : undefined,
+				})
 			}
 
 			const { samples: decryptionSamples, samplesDidLoadFromSession } = await getSamples() || {}
