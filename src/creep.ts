@@ -32,6 +32,17 @@ import getWebRTCData, { getWebRTCDevices, webrtcHTML } from './webrtc'
 import getWindowFeatures, { windowFeaturesHTML } from './window'
 import getBestWorkerScope, { Scope, spawnWorker, workerScopeHTML } from './worker'
 
+// creepjs-api.web.app no longer answers, and the page renders its trash, lies and errors only
+// once the /fp request resolves. Its requests are answered here instead of over the network.
+function answerLocally(body?: object): Promise<Response> {
+	if (!body) {
+		return Promise.reject(new Error('the CreepJS API is not available'))
+	}
+	return Promise.resolve(new Response(JSON.stringify(body), {
+		headers: { 'Content-Type': 'application/json' },
+	}))
+}
+
 !async function() {
 	'use strict';
 
@@ -926,14 +937,7 @@ import getBestWorkerScope, { Scope, spawnWorker, workerScopeHTML } from './worke
 			// console.log(`'`+Object.keys(RAW_BODY).join(`',\n'`))
 
 			cipher(RAW_BODY).then((secret) => {
-				fetch('https://creepjs-api.web.app/analysis', {
-					method: 'POST',
-					headers: {
-						'Accept': 'application/json, text/plain, */*',
-						'Content-Type': 'application/json',
-					},
-					body: JSON.stringify(secret),
-				})
+				answerLocally()
 				.then(async (res) => {
 					if (res.ok) {
 						const data = await res.json()
@@ -1006,36 +1010,38 @@ import getBestWorkerScope, { Scope, spawnWorker, workerScopeHTML } from './worke
 		const fetchVisitorDataTimer = timer()
 
 		let status = ''
-		const secret = await cipher({
-			id: creepHash,
-			subId: fpHash,
-			trashLen,
-			liesLen,
-			errorsLen,
-			fuzzy: fuzzyFingerprint,
+		answerLocally({
+			fingerprint: creepHash,
+			firstVisit: new Date().toISOString(),
+			timeHoursAlive: 0,
+			visits: 1,
+			looseSwitchCount: 0,
+			signature: '',
+			fuzzyInit: fuzzyFingerprint,
+			fuzzyLast: fuzzyFingerprint,
+			shadow: '0'.repeat(64),
+			shadowBits: 0,
+			score: null,
+			scoreData: JSON.stringify({
+				switchCountPointGain: 0,
+				errorsPointGain: 0,
+				trashPointGain: 0,
+				liesPointGain: 0,
+				tracedPointGain: 0,
+				measuredPointGain: 0,
+				supervisedPointGain: 0,
+				shadowBitsPointGain: 0,
+				grade: '',
+			}),
+			bot: 0,
 			botHash,
-			perf: (timeEnd || 0).toFixed(2),
+			botLevel: 'unknown',
+			timeHoursIdleMin: 0,
+			timeHoursIdleMax: 0,
+			benchmark: timeEnd || 0,
 			resistance: resistanceType,
-			stackBytes,
-			tmSum,
-			glBc,
-			sQuota,
-			measured,
-			ttfb,
-			aInfo,
-			canvasHash: fp.canvas2d?.lied === true ? null : fp.canvas2d?.$hash.slice(0, 8),
-			webglHash: fp.canvasWebgl?.lied === true ? null : fp.canvasWebgl?.$hash.slice(0, 8),
-			screenHash: fp.screen?.$hash.slice(0, 8),
-			timeZoneHash: fp.timezone?.$hash.slice(0, 8),
-		})
-
-		fetch('https://creepjs-api.web.app/fp', {
-			method: 'POST',
-			headers: {
-				'Accept': 'application/json, text/plain, */*',
-				'Content-Type': 'application/json',
-			},
-			body: JSON.stringify(secret),
+			traced: 0,
+			supervised: 0,
 		})
 		.then((res) => {
 			if (res.ok) return res.json()
@@ -1173,7 +1179,7 @@ import getBestWorkerScope, { Scope, spawnWorker, workerScopeHTML } from './worke
 						<div class="col-six">
 							<strong>Browser</strong>
 							<div>trust score: <span class="unblurred">
-								${score}% <span class="scale-down grade-${grade.charAt(0)}">${grade}</span>
+								${score == null ? 'n/a' : `${score}%`} <span class="scale-down grade-${grade.charAt(0)}">${grade}</span>
 							</span></div>
 							<div>visits: <span class="unblurred">${visits}</span> ${
 								supervised > 0 ? `[<span>supervised</span>] ${computePoints(supervisedPointGain)}` : ''
@@ -1273,8 +1279,6 @@ import getBestWorkerScope, { Scope, spawnWorker, workerScopeHTML } from './worke
 						return
 					}
 
-					const signatureRequest = `https://creepjs-api.web.app/sign?id=${creepHash}&signature=${input}`
-
 					// animate out
 					// @ts-ignore
 					form.classList.remove('fade-right-in')
@@ -1282,7 +1286,7 @@ import getBestWorkerScope, { Scope, spawnWorker, workerScopeHTML } from './worke
 					form.classList.add('fade-down-out')
 
 					// fetch/animate in
-					return fetch(signatureRequest)
+					return answerLocally()
 					.then((response) => response.json())
 					.then((data) => {
 						return setTimeout(() => {
@@ -1502,15 +1506,7 @@ import getBestWorkerScope, { Scope, spawnWorker, workerScopeHTML } from './worke
 						ua: workerScopeUserAgent,
 					}
 
-					const secret = await cipher(RAW_BODY)
-					decryptionData = await fetch('https://creepjs-api.web.app/decrypt', {
-						method: 'POST',
-						headers: {
-							'Accept': 'application/json, text/plain, */*',
-							'Content-Type': 'application/json',
-						},
-						body: JSON.stringify(secret),
-					})
+					decryptionData = await answerLocally({})
 					.then((res) => {
 						if (res.ok) return res.json()
 						status = `${res.status}:${res.statusText.toLocaleLowerCase()}`
@@ -1606,15 +1602,11 @@ import getBestWorkerScope, { Scope, spawnWorker, workerScopeHTML } from './worke
 					console.table(scoreMetricsMap)
 				console.groupEnd()
 
-				if (crowdBlendingScore != fpCrowdBlendingScore) {
-					console.log(`updating crowd-blending score from ${fpCrowdBlendingScore} to ${crowdBlendingScore}`)
-					const scoreRequest = `https://creepjs-api.web.app/score-crowd-blending?id=${creepHash}&crowdBlendingScore=${crowdBlendingScore}&traceId=${traceId}&stackBytes=${stackBytes}&tmSum=${tmSum}&measured=${measured}&ttfb=${ttfb}&aInfo=${aInfo}&sQuota=${sQuota}`
-
-					fetch(scoreRequest)
-						.catch((error) => console.error('Failed Score Request', error))
-				}
-
-				renderPrediction({ decryptionData, crowdBlendingScore })
+				const hasCrowdData = Object.keys(decryptionData || {}).length > 0
+				renderPrediction({
+					decryptionData,
+					crowdBlendingScore: hasCrowdData ? crowdBlendingScore : undefined,
+				})
 			}
 
 			const { samples: decryptionSamples, samplesDidLoadFromSession } = await getSamples() || {}
